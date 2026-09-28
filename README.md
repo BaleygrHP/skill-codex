@@ -12,6 +12,7 @@ Personal skills for Codex.
 - [gpt-taste](skills/gpt-taste/SKILL.md): High-end UX/UI and GSAP motion engineering guidance.
 - [huashu-design](skills/huashu-design/SKILL.md): HTML-based high-fidelity prototypes, slides, animations, visualizations, and design reviews.
 - [minimalist-ui](skills/minimalist-ui/SKILL.md): Clean editorial-style interface direction with warm monochrome palettes and flat bento grids.
+- [pragmatic-testing](skills/pragmatic-testing/SKILL.md): Write meaningful tests with stable assertions, proportionate coverage, and minimal test scaffolding.
 - [redesign-existing-projects](skills/redesign-existing-projects/SKILL.md): Audit and upgrade existing websites and apps without breaking functionality.
 - [skill-ticket-manage](skills/skill-ticket-manage/SKILL.md): Spec-first ticket, Flow, review, audit, and closeout workflows.
 
