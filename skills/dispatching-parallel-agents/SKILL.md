@@ -21,7 +21,24 @@ Before dispatch, read [references/model-routing.md](references/model-routing.md)
 for the approved model and effort mapping, and inspect the fresh runtime tool schema
 for supported models, efforts, override fields, and capacity. Reuse the verified resolution
 while runtime availability and user choices remain unchanged. The reference owns concrete
-assignments; this workflow uses only these stable roles:
+assignments and its editable configuration is authoritative after the user explicitly asks
+to apply it. Its shipped values are defaults, not a fixed model allowlist. Users may change
+the default profile and any role binding; honor the applied configuration within live runtime
+support. Do not duplicate concrete model IDs here.
+
+Resolve profile and override scope using the reference: latest explicit human instruction,
+then the last human-authorized persistent configuration, then the shipped default. A direct
+instruction to use a model/profile for this task or role is itself authorization to apply it
+within that scope; no special “Apply” wording or repeated consent is needed. Merely asking to
+configure an optional profile is not opt-in. When asked to apply edited settings, summarize
+their effective mapping and scope, validate live support, then use them without asking again.
+Task-only overrides stay in task context: do not write the persistent default or installed
+copy. Unapplied configuration edits remain drafts for future tasks; file presence alone is not
+authorization. Save and sync a new persistent default only when explicitly requested, within
+the authorized file ownership. Do not infer opt-in from comparisons, quality requests, or
+permission to delegate. Complexity and failures never justify an automatic cost upgrade.
+Mid-task changes affect subsequent dispatches; preserve active ownership and do not duplicate
+work. This workflow uses only these stable roles:
 
 | Role | Responsibility |
 | --- | --- |
@@ -55,10 +72,11 @@ The coordinator establishes relevant contracts and evidence before routing:
   send the resolved implementation brief to an executor. A familiar, established
   solution in one of these domains does not automatically require an architect.
 - Independent review: use a reviewer when requested, required by project governance,
-  or warranted by risk. The reviewer uses the coordinator/explorer model family from
-  the mapping in a separate agent; review does not require a different model family.
-  Return ordinary findings to the executor. Escalate only a specific difficult decision
-  or unresolved blocker, not review itself.
+  or warranted by risk. The reviewer is a separate agent, independent of the executor;
+  independence does not require a shared model family. Follow the applied reviewer binding
+  or explicit reviewer override, even when it differs from other roles. Return ordinary
+  findings to the executor. Escalate only a specific difficult decision or unresolved blocker,
+  not review itself.
 
 Use a lightweight score as a heuristic: start at zero; add `+3` for architecture or a
 large refactor, `+2` each for cross-module impact, ambiguity, uncertain production root
@@ -213,9 +231,12 @@ Follow-ups require an unresolved decision or new evidence/conflict. If exhausted
 report the blocker or obtain an explicit user-approved extension;
 never skip required checks, review, or governance to fit the budget.
 
-Use the mapped architect effort, normally medium. Raise to high only after medium was
-insufficient; explain why. Higher effort requires explicit escalation and runtime support.
-An effort increase or substantive follow-up still counts toward the same request budget.
+Use the applied architect model and starting effort from the routing configuration; shipped
+`medium` is only its initial value, not a rule overriding user edits. Use a configured
+escalation effort only after the configured starting effort failed to resolve a justified
+difficult decision, and only when that escalation is authorized and runtime-supported.
+Explain the reason. An effort increase or substantive follow-up still counts toward the same
+two-request budget.
 
 ## Integration, review, and final evidence
 
@@ -237,15 +258,18 @@ a bounded review cannot prove runtime operation or satisfy remaining acceptance 
 
 Keep a compact task record in the normal result/report channel, without requiring new
 artifacts or an automated scheduler. Record role assignments, observed model/effort
-requests and actual identity when exposed, spawn count, architect reasons/request count,
-outcomes, tests/build results and scope, retries, and duration.
+requests and actual identity when exposed, selected profile, authorization basis and scope,
+spawn count, architect reasons/request count, outcomes, tests/build results and scope,
+retries, and duration.
 Record input/output tokens only when actually available; otherwise use null.
 Distinguish requested configuration from observed execution; never estimate missing telemetry.
 
-After about twenty real tasks or one week, assess routing using observed data.
-Targets: architect below 20% of total weighted usage and at least 70% of discovery calls
-on the low-cost coordinator/explorer mapping. Define the weighting from available usage
-and cost data; if unavailable, report weighted usage as null, not inferred from spawn count.
-Compare quality, missed impacts, retries, regressions, and duration against available baseline.
-These are observational targets, not promised savings or claims of achieved acceptance.
-Adjust routing, effort, or capacity only with evidence and authority; persist mapping changes only when authorized.
+After about twenty real tasks or one week, assess routing using observed data. The 70% of
+discovery calls target applies to the shipped/default lightweight profile only. Evaluate an
+explicitly authorized Sol cohort against its own profile intent, separately from default
+adherence; include both cohorts in total usage and report architect usage. Keep architect
+below 20% of total weighted usage when available. Define weighting from available usage and
+cost data; if unavailable, report it as null, not inferred from spawn count. Compare quality,
+missed impacts, retries, regressions, and duration against available baseline. These are
+observational targets, not promised savings or acceptance claims. Adjust routing, effort, or
+capacity only with evidence and authority; persist mapping changes only when authorized.

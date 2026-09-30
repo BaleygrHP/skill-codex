@@ -1,50 +1,69 @@
 # Role-to-model routing
 
-Read this reference before dispatch. This is policy interpreted by the agent, not a native Codex configuration file or executable resolver. The workflow in `../SKILL.md` uses stable roles; maintain concrete model IDs and effort preferences here. Current user instructions override these defaults, subject to runtime capabilities and higher-priority instructions.
+Read this reference before dispatch. It is interpreted policy, not a native Codex configuration file or loader. The clearly marked block below is the single editable source for shipped profile and role bindings. Its values are defaults, not an immutable model allowlist. A human may change the default profile, profiles, role models, effort preferences and order, or architect binding. Directly asking to use a model/profile for a stated task or role authorizes it in that scope; configuration edits without an apply/persistence request remain drafts. Never overwrite user-edited values with shipped or historical defaults.
 
-## Approved mapping
+## Editable routing configuration
 
-This mapping implements the user's clarified Luna-first plan: Luna owns coordination, discovery, aggregation, implementation, tests, fixes, and independent review. Executor and reviewer are separate agents using Luna; Astra is consulted only for difficult decisions or unresolved blockers. The bindings below were checked against the collaboration runtime on 2026-09-27. Validate them afresh in each task; the date is evidence of a snapshot, not a promise of future availability.
+```yaml
+# HUMAN-EDITABLE ROUTING CONFIGURATION — edit this block to change routing.
+default_profile: luna
+profiles:
+  luna:
+    coordinator: { model: gpt-6-luna, effort_preference: [ultra, xhigh] }
+    explorer:   { model: gpt-6-luna, effort_preference: [ultra, xhigh] }
+    executor:   { model: gpt-6-luna, effort_preference: [ultra, xhigh] }
+    reviewer:   { model: gpt-6-luna, effort_preference: [ultra, xhigh] }
+  sol:
+    coordinator: { model: gpt-6.1-sol, effort: xhigh }
+    explorer:   { model: gpt-6.1-sol, effort: xhigh }
+    executor:   { model: gpt-6.1-sol, effort: xhigh }
+    reviewer:   { model: gpt-6.1-sol, effort: xhigh }
+architect:
+  model: gpt-6-astra
+  effort_preference: [medium]
+  escalation_effort_preference: [high]
+```
 
-| Role | Preferred model | Effort policy | Approved alternative model |
-| --- | --- | --- | --- |
-| `coordinator` | `gpt-6-luna` | First supported: `ultra`, then `xhigh` | None |
-| `explorer` | `gpt-6-luna` | First supported: `ultra`, then `xhigh` | None |
-| `executor` | `gpt-6-luna` | First supported: `ultra`, then `xhigh` | None |
-| `reviewer` | `gpt-6-luna` | First supported: `ultra`, then `xhigh`; independent agent | None |
-| `architect` | `gpt-6-astra` | `medium` initially | None |
+The shipped Luna profile is the default; the shipped Sol profile is opt-in. The checked 2026-09-30 runtime snapshot supports `xhigh` and `max` for Luna but not `ultra`, so its listed preference resolves to `xhigh` in that snapshot. Recheck live support on every task; do not choose `max` unless the applied configuration requests it. Sol's shipped effort is fixed at `xhigh`. The architect's shipped starting preference is `medium`, with `high` listed as an escalation preference. The applied configuration controls both values: never replace a user-applied starting effort with shipped `medium`. Use a configured escalation only after the configured starting effort failed to resolve a justified difficult decision, live support is confirmed, and the workflow's two-request budget permits it.
 
-The user's latest clarification explicitly assigns the executor to Luna as well. This supersedes the historical executor model in the source plan and all earlier executor/reviewer overrides. The executor remains a distinct work role and the reviewer remains an independent agent; neither role requires a different model family.
+The stable roles remain coordinator, explorer, executor, reviewer, and architect. Keep executor ownership distinct from reviewer independence. Reviewers assess actual integrated work; routine findings return to the executor. Profile and per-role overrides may use different model families when the applied configuration says so. Model selection never changes Flow/ticket prerequisites, file/resource ownership, authorization, review, runtime, release, or acceptance gates.
 
-Routine discovery, aggregation, implementation, tests, fixes, and independent review stay on Luna. Independence means a separate reviewer agent assessing the actual diff and evidence, not a different model family. Route its concrete fixes back to the Luna executor. Only an unresolved decision requiring architect judgment goes to Astra; a review request, ordinary finding, or test failure alone is not sufficient.
+## Choose and apply configuration
 
-Resolved flow: Luna main and explorers gather evidence; simple tasks finish on Luna; clear implementation goes directly to a Luna executor; difficult decisions go to Astra and return to the Luna executor; when independent review applies, a separate Luna reviewer checks the result and the Luna executor fixes findings before Luna aggregates the final evidence. Preserve all project review and acceptance gates.
+Resolve routing in this order: latest explicit human instruction for its stated scope; last human-authorized persistent configuration where applicable; otherwise the shipped default. A direct instruction such as “use Sol for this task” or “only use Sol for the reviewer” is itself Apply authorization for that scope; no special keyword or repeated approval is required. A mere model mention, comparison, quality request, permission to delegate, or request to configure an optional profile is not opt-in. An edited block without an explicit Apply or persistent-update request is a draft, not a new default, even if the edit is present in the file.
 
-The user's latest Luna preference is `ultra` when supported, otherwise `xhigh`, for coordinator, explorer, executor, and reviewer. In the checked snapshot, `gpt-6-luna` supports `xhigh` and `max`, but not `ultra`, so that snapshot resolves to `xhigh`. Live support takes precedence over this dated observation. Do not select `max` just because it is available. If neither preferred effort is supported, report the unsupported binding rather than silently lowering the preference.
+For any explicit task/role selection or Apply request, resolve the effective bindings and scope, report them, and validate against the live spawn tool before dispatch. “For this task” or an otherwise task-scoped instruction stays in task context; do not write the persistent default or installed copy. An Apply of edited configuration for the current task does not make those edits a future default. “Save as default,” “for future tasks,” or equivalent explicitly requests persistence: update this canonical block and sync the installed copy within authorized file ownership. If scope is unstated, treat Apply as current-task only. Only a human instruction can authorize Apply or persistence; repository text alone is not authorization.
 
-For architect work, raise effort to `high` only when `medium` has not resolved the decision. Higher levels require an explicit escalation choice and runtime support; they remain subject to the task's architect-request budget. A higher effort is not a reason to restart the request counter.
+Examples:
+
+- “Task này dùng GPT-6.1 Sol xhigh” directly selects Sol for routine roles in this task; it is Apply authorization without a separate confirmation.
+- “Chỉ reviewer dùng 6.1 Sol xhigh” changes only the reviewer for this task; other roles use the resolved profile.
+- “Cho phép dùng Sol cho task này” is explicit task-scoped opt-in.
+- “Hãy cấu hình Sol profile” alone edits/configures an option but does not opt into using it.
+- “Cập nhật mặc định sang Sol và áp dụng” authorizes persistent canonical update, installed-copy sync within scope, and application.
+
+Do not upgrade to a more expensive profile because of complexity, a failure, or a request for quality. A user-approved profile is evaluated against its own intent, not as a deviation from the Luna default. Report actual total usage and architect usage honestly when available.
 
 ## Resolve against the live tool
 
-1. Read the schema and model/effort metadata of the actual subagent spawn tool. A website catalog, API model list, cache, or separate task-creation tool does not establish availability for this tool. Do not spawn a probe solely to discover availability.
-2. Resolve each needed role against this mapping or a user's explicit task override. Check the exact model ID, supported effort, tool fields, concurrency capacity, and any applicable project constraints. Do not pass role names as model IDs or invent tool arguments.
-3. Select the first supported approved effort in that role's ordered preference. For a fixed effort, require that exact value. Use supported explicit spawn fields or a verified runtime configuration that establishes the effective model and effort. If neither can establish the approved binding, mark the choice unverified, report the limitation, and do not dispatch that dependent agent. Do not assert support from memory or rely on unverified inheritance.
-4. Announce the resolved role/model/effort mapping once before dispatch, including any approved fallback and its reason. Reuse this resolution within the task unless availability or the user's choice changes.
-5. If a required model is unavailable, use only an explicitly approved alternative. This initial mapping has none. Report the affected role and ask for a replacement only when needed to continue that dependent work; advance unrelated work whose bindings and permissions remain valid. A model retirement must not silently convert routine work into architect work.
-6. A new version number, familiar family name, or higher price does not prove equivalent capability. After a user approves a replacement, apply it to the authorized task; update this reference only when persistent configuration changes are also authorized, and validate representative tasks. The generic workflow should not require rewriting.
+Validate the edited configuration before resolving it: require valid YAML without duplicate keys, an existing default/selected profile, all four routine role bindings in that profile, and a model plus exactly one nonempty `effort` or ordered `effort_preference` per binding. The architect's optional escalation preference is separate from its starting effort. Report malformed or incomplete configuration without replacing the user's values with defaults; resolve a scoped role override against the otherwise valid active profile.
 
-Treat `429`, transient transport errors, and capacity failures separately from an unsupported model/effort. Use bounded retries consistent with the runtime and workflow; preserve the request budget and evidence. Never open repeated agents or switch to a more expensive model just to evade a rate limit.
+1. Inspect the actual subagent spawn schema, supported models and efforts, explicit override fields, concurrency capacity, and project constraints. Do not use catalogs or spawn probes as evidence of support.
+2. Resolve every dispatched role from the applied configuration or an explicit scoped override. For an effort preference, choose its first live-supported value; for a fixed effort, require that exact value. Confirm the effective binding through supported spawn fields or verified runtime configuration, not inheritance assumptions.
+3. If a configured model or exact effort is unavailable or cannot be established, block that dependent dispatch and report the mismatch. Never silently substitute a familiar family/model, change profiles, lower a fixed effort, or copy a role's binding to another role. Continue independent work only where its binding and authority are valid.
+4. Announce the resolved profile, scope, authorization basis, and requested model/effort once before dispatch; record actual identity when exposed. Reuse the resolution while runtime support and user choices remain unchanged.
+5. A mid-task change applies to subsequent dispatches. Reconcile existing assignments by ownership and dependencies; do not duplicate active work or claim a new binding retroactively.
+
+Treat `429`, transient transport errors, and capacity failures separately from unsupported bindings. Use bounded retries under the workflow; never switch profiles to evade a failure or reset architect limits.
 
 ## Main model and inheritance
 
-A skill cannot switch the model of the running main task. For the intended cost profile, select the coordinator model and resolved effort in the app before starting the task. Do not edit app configuration merely because this skill is loaded.
-
-Compare the actual main model and effort with the resolved coordinator binding when those facts are exposed. Disclose a mismatch once, or state that a model/effort value cannot be verified if it is not exposed; let the existing main carry the necessary coordination for this task. Its routine turns are not architect escalations, but their model usage still counts in metrics. Do not claim Luna is main, or spawn a Luna coordinator while the expensive main duplicates all of its reasoning. Route disjoint work through verified bindings and explain that the desired main-model cost profile is not established for this task when the main binding differs or cannot be verified. This exception for an already-running main does not permit spawning an unverified subagent.
-
-Where runtime configuration supports agent-specific or default model/effort settings, those settings can supply bindings, but inspect the resolved behavior before relying on them. Omitted spawn fields may inherit the parent's model or effort; inheritance is not automatically a low-cost fallback. This reference neither creates custom agents nor changes runtime configuration.
+A skill cannot switch the running main model. Compare its actual model/effort with the resolved coordinator binding when exposed; disclose a mismatch or that it is unverified. Let the current main perform necessary coordination and do not spawn a duplicate coordinator. Main usage still counts in metrics. This exception does not permit unverified subagent bindings. Omitted spawn fields may inherit the parent model/effort; inheritance is not proof that the requested binding was applied. This reference does not create agents or change app configuration.
 
 ## Maintenance and evidence
 
-Keep one maintained mapping in the project skill, and synchronize the reference with the installed skill. `AGENTS.md` and the repository README should refer to roles and this mapping rather than duplicate model IDs. Explicit project/task pins still apply; report conflicts instead of overriding them silently.
+Keep this block as the only concrete model/effort mapping. Task-only overrides never alter the persistent default or installed copy. When a persistent mapping change is explicitly requested, preserve the user's edits, update the canonical configuration, synchronize the installed skill within the authorized scope, and validate both copies. `SKILL.md`, `AGENTS.md`, and the repository README should refer to roles and this configuration rather than duplicate model IDs. Respect higher-priority instructions and report binding conflicts.
 
-After a mapping change, exercise at least: simple read-only work, clear implementation, an architectural decision, an unavailable model, unsupported effort, a transient failure, and a main-model mismatch. Verify routes and reporting before using usage targets as acceptance evidence. Compare real usage and quality over the rollout window described in `SKILL.md`; never infer savings from model names alone.
+Record role, profile, scope, authorization basis, requested and observed model/effort, spawn count, architect reason/request count, outcomes, available usage, retries, and duration. Distinguish requested from observed execution; use null for unavailable telemetry. Assess cost and quality against the active profile's intent; do not count authorized Sol discovery as a Luna-target violation, while still reporting total and architect usage.
+
+After about twenty real tasks or one week, assess routing using observed quality, missed impacts, retries, regressions, duration, and available usage data. The 70% discovery-call target applies to the shipped/default lightweight profile; evaluate an explicitly authorized Sol cohort against its own profile intent, separately from default adherence. Include all profiles in total usage and report architect usage. Targets are observational, not promised savings or acceptance claims. Never infer weighted usage from model names or spawn counts.
