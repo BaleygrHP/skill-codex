@@ -98,6 +98,8 @@ Review concepts are recorded as metadata: `REVIEW READY`, `REVIEW IN PROGRESS`, 
 
 ## 4. Gates
 
+The CLI enforces the mechanical part of each gate: structure, placeholders, verdict, findings, and fingerprints. Judgement items below still need a reviewer.
+
 ### SPEC-READY
 
 - SOT answers what, end-to-end behavior, and exact logic.
@@ -137,7 +139,8 @@ Flow DONE requires more than all tickets saying DONE:
 - Flow-level acceptance criteria have evidence;
 - cross-ticket integration, migration, worker/canary/deployment/soak evidence exists when in scope;
 - architecture, source-of-truth, deployment, and rollback documents are synchronized;
-- `closeout.md` contains final evidence and an approval decision.
+- `closeout.md` contains final evidence, no `TBD` entries, and `APPROVED`, `PASS`, or `DONE` alone on the first line under `## Final Decision`;
+- the Flow has at least one required ticket.
 
 ## 5. Review debt and fingerprints
 
@@ -168,6 +171,19 @@ Marker strings are part of the fingerprint algorithm and remain stable across
 skill upgrades. Human-readable status output must also degrade safely on narrow
 Windows console encodings rather than aborting Flow inspection.
 
+The manifest also records the commit the review started from, a digest of
+`review.md`, and changed files that were deliberately left out of scope.
+Freezing again after reviewed content, evidence, or scope changed is refused
+until `review.md` records a new review. `close` refuses uncommitted changes
+outside the scope, and any commit since the review that mixes reviewed files
+with unreviewed ones. Manifests created before these fields existed stay valid,
+but only gain the extra checks after their next freeze. The digest detects a
+reused approval; it does not prove who performed the new review.
+
+A DONE ticket stays valid when another approved ticket later reviews the same
+file: its review is stale only if the current content is not covered by any
+approved manifest, or if its own evidence changed.
+
 Tickets without `reviewed-files.json` retain the legacy `HEAD + diff`
 fingerprint only for compatibility. They must receive explicit scope freeze
 and independent re-review; never auto-approve historical scope. Use
@@ -185,6 +201,7 @@ python <skill>/scripts/ticket_tool.py init --project <project-path> --merge
 python <skill>/scripts/ticket_tool.py new --project <project-path> --title "<title>"
 python <skill>/scripts/ticket_tool.py close --project <project-path> --ticket TD000001
 python <skill>/scripts/ticket_tool.py review-freeze --project <project-path> --ticket TD000001
+python <skill>/scripts/ticket_tool.py audit --project <project-path> --report-only
 python <skill>/scripts/ticket_tool.py flow-new --project <project-path> --title "<flow title>"
 python <skill>/scripts/ticket_tool.py flow-link --project <project-path> --flow FL000001 --ticket TD000002 --milestone M1 --depends-on TD000001
 python <skill>/scripts/ticket_tool.py flow-sync --project <project-path> --flow FL000001
@@ -222,7 +239,7 @@ Give each repository its own counter. For work spanning backend and frontend:
 4. Decide who can approve `SPEC-READY` and `DONE`.
 5. Open a small pilot ticket with `new`.
 6. Run `audit` before the first closeout.
-7. Add `audit` to CI after the team accepts the workflow.
+7. Preview existing tickets with `audit --report-only`, then add `audit` to CI after the team accepts the workflow.
 
 ## 10. Example Flow
 

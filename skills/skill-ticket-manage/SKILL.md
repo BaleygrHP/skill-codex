@@ -78,7 +78,9 @@ Transition only through the canonical lifecycle:
 python <skill>/scripts/ticket_tool.py status --project <project-path> --ticket TD000001 --to SPEC-READY
 ```
 
-The CLI refuses `DONE` unless the ticket passes the closeout audit. Do not bypass that refusal by editing the status manually.
+Each transition checks the artifacts it depends on: `SPEC-READY` needs a spec without placeholders, `IN-REVIEW` needs concrete test evidence, and `DONE` needs the ticket to be `IN-REVIEW` and pass the closeout gates. Do not bypass a refusal by editing the status manually.
+
+`audit` also fails a DONE ticket whose reviewed content changed, unless another approved ticket reviewed the current content. Use `audit --report-only` to preview these gates on existing tickets; it never edits them.
 
 Prefer the canonical close command for DONE:
 
@@ -109,6 +111,10 @@ python <skill>/scripts/ticket_tool.py review-freeze --project <project-path> --t
   ticket/Flow artifact when governance metadata is intentionally in review
   scope; generated queues should normally remain excluded. Use `--allow-empty`
   only for a ticket-evidence-only review.
+- Declare exactly one verdict in `review.md`, alone on the first line under `## Verdict` or as `**Verdict:** APPROVED`. Only `APPROVED` or `PASS` approves; the words elsewhere are ignored.
+- Give every BLOCKER/HIGH finding a separate state cell or segment. Only `RESOLVED`, `FIXED`, or `CLOSED` clears it; prose such as "not fixed" does not.
+- If reviewed content, evidence, or scope changes after a freeze, obtain a new independent review and update `review.md` before freezing again. The CLI refuses an unchanged review, but it cannot verify who wrote a new one.
+- `close` refuses uncommitted changes outside the frozen scope and commits that mix reviewed files with unreviewed ones. Files deliberately left out with `--no-discover` are recorded under `out_of_scope`.
 - Treat independent review as first-class evidence, not a note after implementation.
 - A ticket has review debt when review is missing, not approved, has unresolved BLOCKER/HIGH findings, lacks evidence, or its reviewed change fingerprint no longer matches the current deterministic fingerprint.
 - A frozen fingerprint hashes `reviewed-files.json`, the current state/content

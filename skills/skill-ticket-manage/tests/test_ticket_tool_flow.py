@@ -220,7 +220,7 @@ class TicketToolFlowTests(unittest.TestCase):
         legacy = Path(self.new_ticket("Standalone")).name
         self.cmd("flow-link", "--project", str(self.project), "--flow", flow, "--ticket", t1, "--milestone", "M1")
         self.complete_ticket_artifacts(t1, status="DONE")
-        (self.project / "FLOW" / flow / "closeout.md").write_text("# Closeout\n\nFinal evidence PASS\n\nFinal Decision APPROVED\n", encoding="utf-8", newline="\n")
+        (self.project / "FLOW" / flow / "closeout.md").write_text("# Closeout\n\nFinal evidence PASS\n\n## Final Decision\n\nAPPROVED\n", encoding="utf-8", newline="\n")
         result = self.cmd("flow-close", "--project", str(self.project), "--flow", flow)
         self.assertEqual(result.returncode, 0)
         audit = self.cmd("audit", "--project", str(self.project), "--ticket", legacy)
@@ -340,7 +340,7 @@ class TicketToolFlowTests(unittest.TestCase):
         self.git("-C", str(self.project), "add", ".")
         self.git("-C", str(self.project), "commit", "-m", "migration")
         historical = Path(self.new_ticket("Historical")).name
-        self.complete_ticket_artifacts(historical)
+        self.complete_ticket_artifacts(historical, freeze=False)
         self.cmd(
             "review-freeze",
             "--project",
@@ -357,6 +357,12 @@ class TicketToolFlowTests(unittest.TestCase):
         self.assertEqual([item["path"] for item in historical_manifest["files"]], ["new.py"])
 
         governed = f"Issue/{t1}/README.md"
+        review = self.ticket_path(historical) / "review.md"
+        review.write_text(
+            review.read_text(encoding="utf-8") + "\nRe-reviewed with the governance file in scope.\n",
+            encoding="utf-8",
+            newline="\n",
+        )
         self.cmd(
             "review-freeze",
             "--project",

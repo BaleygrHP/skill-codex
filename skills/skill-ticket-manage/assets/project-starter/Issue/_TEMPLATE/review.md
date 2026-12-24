@@ -5,7 +5,9 @@
 
 ## Findings
 
-- <severity, evidence, behavior impact, required remediation>
+| ID | Severity | State | Finding, evidence, and required remediation |
+| --- | --- | --- | --- |
+| F1 | <severity> | <OPEN or RESOLVED> | <finding> |
 
 ## Verification
 

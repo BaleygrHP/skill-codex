@@ -52,6 +52,12 @@ TICKET_METADATA_MARKERS = {
     "Completed at": "<completed>",
 }
 
+APPROVAL_VERDICTS = frozenset({"APPROVED", "PASS"})
+FLOW_DECISIONS = APPROVAL_VERDICTS | {"DONE"}
+WITHDRAWN_VERDICT = re.compile(r"^(NOT APPROVED|CHANGES REQUESTED|REJECTED|PENDING)\b")
+RESOLVED_STATES = frozenset({"RESOLVED", "FIXED", "CLOSED"})
+UNRESOLVED_STATES = frozenset({"OPEN", "REOPENED", "UNRESOLVED", "PENDING"})
+
 
 def project_path(value: str) -> Path:
     path = Path(value).expanduser().resolve()
@@ -275,6 +281,67 @@ def placeholder_found(text: str) -> bool:
     return bool(re.search(r"<[^>\n]+>", text))
 
 
+def structured_decision(text: str, label: str) -> str | None:
+    """Return the single value declared by a `**label:**` field or `## label` section.
+
+    The value must stand alone on its line. A section may explain the decision on
+    later lines, but a contradicting decision there, or a second declaration
+    anywhere, is ambiguous and yields None.
+    """
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    values = re.findall(
+        rf"^\*\*{re.escape(label)}:\*\*[ \t]*(.*)$", text, flags=re.MULTILINE | re.IGNORECASE
+    )
+    sections = re.findall(
+        rf"^#{{1,6}}[ \t]+{re.escape(label)}[ \t]*\n(.*?)(?=^#{{1,6}}[ \t]|\Z)",
+        text,
+        flags=re.MULTILINE | re.DOTALL | re.IGNORECASE,
+    )
+    for section in sections:
+        lines = [line.strip(" \t*_`") for line in section.splitlines() if line.strip()]
+        if any(WITHDRAWN_VERDICT.match(line.upper()) for line in lines[1:]):
+            return None
+        values.append(lines[0] if lines else "")
+    if len(values) != 1:
+        return None
+    return values[0].strip(" \t*_`.").upper()
+
+
+def review_approved(review_text: str) -> bool:
+    """Approve only on one explicit verdict that the optional Status field supports."""
+    if structured_decision(review_text, "Verdict") not in APPROVAL_VERDICTS:
+        return False
+    statuses = re.findall(r"^\*\*Status:\*\*[ \t]*(.*)$", review_text, flags=re.MULTILINE)
+    return all(status.strip().upper() in APPROVAL_VERDICTS for status in statuses)
+
+
+def status_reached(config: dict, status: str | None, milestone: str) -> bool:
+    statuses = list(config["statuses"])
+    return (
+        status in statuses
+        and milestone in statuses
+        and statuses.index(status) >= statuses.index(milestone)
+    )
+
+
+def stage_errors(path: Path, config: dict, status: str | None) -> list[str]:
+    """Return artifact problems that must be fixed before a ticket may hold a status."""
+    errors: list[str] = []
+    spec = path / "spec.md"
+    if status_reached(config, status, "SPEC-READY") and spec.exists():
+        spec_text = spec.read_text(encoding="utf-8")
+        if "Acceptance Criteria" not in spec_text:
+            errors.append("spec has no Acceptance Criteria section")
+        if placeholder_found(spec_text):
+            errors.append("spec still contains placeholders")
+    diff_note = path / "diff-note.md"
+    if status_reached(config, status, "IN-REVIEW") and diff_note.exists():
+        diff_text = diff_note.read_text(encoding="utf-8")
+        if "Tests run" not in diff_text or placeholder_found(diff_text):
+            errors.append("diff-note has no concrete test evidence or contains placeholders")
+    return errors
+
+
 def audit_ticket(path: Path, config: dict, *, closeout: bool = False) -> list[str]:
     errors: list[str] = []
     for name in config["required_files"]:
@@ -284,7 +351,8 @@ def audit_ticket(path: Path, config: dict, *, closeout: bool = False) -> list[st
     status = parse_status(readme)
     if status not in config["statuses"]:
         errors.append(f"invalid or missing status: {status!r}")
-    if status != "DONE" and not closeout:
+    errors.extend(stage_errors(path, config, "DONE" if closeout else status))
+    if not readme.exists() or (status != "DONE" and not closeout):
         return errors
 
     readme_text = readme.read_text(encoding="utf-8")
@@ -294,28 +362,6 @@ def audit_ticket(path: Path, config: dict, *, closeout: bool = False) -> list[st
         r"^\*\*Done:\*\*\s*(—|-|TBD)\s*$", readme_text, re.MULTILINE
     ):
         errors.append("DONE ticket has no completion date")
-
-    spec = path / "spec.md"
-    if spec.exists():
-        spec_text = spec.read_text(encoding="utf-8")
-        if "Acceptance Criteria" not in spec_text:
-            errors.append("spec has no Acceptance Criteria section")
-        if placeholder_found(spec_text):
-            errors.append("spec still contains placeholders")
-
-    diff_note = path / "diff-note.md"
-    if diff_note.exists():
-        diff_text = diff_note.read_text(encoding="utf-8")
-        if "Tests run" not in diff_text or placeholder_found(diff_text):
-            errors.append("diff-note has no concrete test evidence or contains placeholders")
-
-    review = path / "review.md"
-    if review.exists():
-        review_text = review.read_text(encoding="utf-8")
-        if not re.search(r"\b(PASS|APPROVED)\b", review_text, re.IGNORECASE):
-            errors.append("review has no PASS or APPROVED verdict")
-        if re.search(r"\bPENDING\b", review_text, re.IGNORECASE):
-            errors.append("review still contains PENDING")
     return errors
 
 
@@ -353,7 +399,8 @@ def git_output(project: Path, args: list[str]) -> str:
         result = subprocess.run(
             ["git", *args],
             cwd=project,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             check=False,
@@ -381,6 +428,14 @@ def normalized_file_text(path: Path) -> str:
             flags=re.MULTILINE,
         )
     return text
+
+
+def untracked_paths(project: Path, exclusions: list[str]) -> list[str]:
+    raw = git_output(
+        project,
+        ["ls-files", "-z", "--others", "--exclude-standard", "--", ".", *exclusions],
+    )
+    return sorted(name for name in raw.split("\0") if name)
 
 
 def workflow_exclusions(config: dict) -> list[str]:
@@ -465,7 +520,7 @@ def discovered_review_paths(project: Path, config: dict) -> list[str]:
     exclusions = workflow_exclusions(config)
     raw = git_output(
         project,
-        ["diff", "--name-status", "-z", "--find-renames", "HEAD", "--", ".", *exclusions],
+        ["diff", "--name-status", "-z", "--relative", "--find-renames", "HEAD", "--", ".", *exclusions],
     )
     tokens = raw.split("\0")
     paths: set[str] = set()
@@ -486,15 +541,7 @@ def discovered_review_paths(project: Path, config: dict) -> list[str]:
                 raise ValueError("malformed git status")
             paths.add(_safe_review_path(project, tokens[index]))
             index += 1
-    untracked = git_output(
-        project,
-        ["ls-files", "--others", "--exclude-standard", "--", ".", *exclusions],
-    )
-    paths.update(
-        _safe_review_path(project, line)
-        for line in untracked.splitlines()
-        if line.strip()
-    )
+    paths.update(_safe_review_path(project, name) for name in untracked_paths(project, exclusions))
     return sorted(paths)
 
 
@@ -511,6 +558,44 @@ def load_review_scope(ticket: Path) -> dict | None:
     return payload
 
 
+def review_digest(ticket: Path) -> str:
+    """Identify the review text, ignoring whitespace and the stored fingerprint."""
+    review = ticket / "review.md"
+    text = review.read_text(encoding="utf-8", errors="replace") if review.exists() else ""
+    text = re.sub(r"^\*\*Change fingerprint:\*\*.*$", "", text, flags=re.MULTILINE)
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
+
+
+def build_review_scope(
+    project: Path,
+    config: dict,
+    ticket: Path,
+    *,
+    explicit_paths: list[str],
+    discover: bool,
+    allow_empty: bool,
+) -> dict:
+    changed = set(discovered_review_paths(project, config))
+    explicit = {_safe_review_path(project, value) for value in explicit_paths}
+    paths = explicit | (changed if discover else set())
+    if not paths and not allow_empty:
+        raise ValueError("review scope is empty; pass --allow-empty for a ticket-only review")
+    files = [_scope_entry(project, path) for path in sorted(paths)]
+    for entry in files:
+        if entry["expected"] == "absent" and not git_output(
+            project, ["--literal-pathspecs", "log", "-1", "--format=%H", "--", entry["path"]]
+        ).strip():
+            raise ValueError(f"reviewed path does not exist and was never committed: {entry['path']}")
+    return {
+        "schema_version": 1,
+        "ticket_id": ticket.name,
+        "files": files,
+        "base_commit": git_output(project, ["rev-parse", "--verify", "-q", "HEAD"]).strip(),
+        "out_of_scope": sorted(changed - paths),
+        "review_sha256": review_digest(ticket),
+    }
+
+
 def write_review_scope(
     project: Path,
     config: dict,
@@ -520,25 +605,79 @@ def write_review_scope(
     discover: bool,
     allow_empty: bool,
 ) -> dict:
-    paths = set(discovered_review_paths(project, config) if discover else [])
-    paths.update(_safe_review_path(project, value) for value in explicit_paths)
-    if not paths and not allow_empty:
-        raise ValueError("review scope is empty; pass --allow-empty for a ticket-only review")
-    payload = {
-        "schema_version": 1,
-        "ticket_id": ticket.name,
-        "files": [_scope_entry(project, path) for path in sorted(paths)],
-    }
+    payload = build_review_scope(
+        project,
+        config,
+        ticket,
+        explicit_paths=explicit_paths,
+        discover=discover,
+        allow_empty=allow_empty,
+    )
+    previous = load_review_scope(ticket)
+    if previous is not None and previous.get("review_sha256") == payload["review_sha256"]:
+        recorded = parse_markdown_metadata(ticket / "README.md").get("reviewed_change_fingerprint", "")
+        if previous["files"] != payload["files"] or (
+            recorded and recorded != change_fingerprint(project, config, ticket)
+        ):
+            raise ValueError(
+                "reviewed content or scope changed since the last freeze; record a new review in review.md"
+            )
+        # Keep the original base so that a repeated freeze cannot hide commits
+        # made after the review.
+        payload["base_commit"] = previous.get("base_commit", payload["base_commit"])
     (ticket / REVIEW_SCOPE_FILE).write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
         encoding="utf-8",
         newline="\n",
     )
     return payload
 
 
-def change_fingerprint(project: Path, config: dict, ticket: Path) -> str:
-    """Hash explicit reviewed files when frozen, otherwise the legacy worktree."""
+def unreviewed_change_errors(project: Path, config: dict, ticket: Path) -> list[str]:
+    """Find changes that travelled with the reviewed files but were not reviewed."""
+    scope = load_review_scope(ticket)
+    if scope is None:
+        return []
+    reviewed = {str(entry["path"]) for entry in scope["files"]}
+    excluded = set(scope.get("out_of_scope", []))
+    errors = [
+        f"uncommitted change is outside the reviewed scope: {path}"
+        for path in discovered_review_paths(project, config)
+        if path not in reviewed and path not in excluded
+    ]
+    base = scope.get("base_commit", "")
+    if not base:
+        return errors
+    if git_output(project, ["cat-file", "-t", base]).strip() != "commit":
+        return [*errors, f"review base commit is missing from history: {base}; record a new review"]
+    workflow_roots = tuple(
+        str(config[key]).replace("\\", "/").rstrip("/") + "/" for key in ("issue_dir", "flow_dir")
+    )
+    log = git_output(
+        project,
+        ["log", "--format=%x01%H", "--name-only", "--no-renames", "--relative", "-z", f"{base}..HEAD"],
+    )
+    for commit in log.split("\x01")[1:]:
+        commit_id, names = commit[: len(base)], commit[len(base) :]
+        paths = {name.strip("\n") for name in names.split("\0")} - {""}
+        if not paths & reviewed:
+            continue
+        errors.extend(
+            f"commit {commit_id[:12]} mixes reviewed files with unreviewed {path}"
+            for path in sorted(paths - reviewed)
+            if not path.startswith(workflow_roots)
+        )
+    return errors
+
+
+def change_fingerprint(
+    project: Path, config: dict, ticket: Path, *, superseded: frozenset[str] = frozenset()
+) -> str:
+    """Hash explicit reviewed files when frozen, otherwise the legacy worktree.
+
+    Paths in `superseded` count as unchanged, which isolates whether anything
+    else about the review differs.
+    """
     digest = hashlib.sha256()
     scope = load_review_scope(ticket)
     if scope is not None:
@@ -546,7 +685,7 @@ def change_fingerprint(project: Path, config: dict, ticket: Path) -> str:
         digest.update(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode())
         for expected in sorted(scope["files"], key=lambda item: str(item["path"])):
             relative_name = _safe_review_path(project, str(expected["path"]))
-            actual = _scope_entry(project, relative_name)
+            actual = expected if relative_name in superseded else _scope_entry(project, relative_name)
             digest.update(
                 ("\nactual:" + json.dumps(actual, sort_keys=True, separators=(",", ":"))).encode()
             )
@@ -556,11 +695,7 @@ def change_fingerprint(project: Path, config: dict, ticket: Path) -> str:
         exclusions = workflow_exclusions(config)
         diff = git_output(project, ["diff", "--no-ext-diff", "--", ".", *exclusions])
         digest.update("\n".join(line.rstrip() for line in diff.splitlines()).encode())
-        untracked = git_output(
-            project,
-            ["ls-files", "--others", "--exclude-standard", "--", ".", *exclusions],
-        )
-        for relative_name in sorted(line.strip() for line in untracked.splitlines() if line.strip()):
+        for relative_name in untracked_paths(project, exclusions):
             untracked_path = project / relative_name
             if untracked_path.is_file():
                 digest.update(f"\nuntracked:{relative_name.replace(chr(92), '/')}\n".encode())
@@ -577,6 +712,37 @@ def change_fingerprint(project: Path, config: dict, ticket: Path) -> str:
     return digest.hexdigest()
 
 
+def superseded_paths(project: Path, config: dict, ticket: Path) -> frozenset[str]:
+    """Return changed paths whose current content another approved ticket reviewed."""
+    scope = load_review_scope(ticket)
+    if scope is None:
+        return frozenset()
+    changed: dict[str, dict] = {}
+    for expected in scope["files"]:
+        actual = _scope_entry(project, _safe_review_path(project, str(expected["path"])))
+        if actual != expected:
+            changed[actual["path"]] = actual
+    covered: set[str] = set()
+    for other in ticket_dirs(project, config) if changed else []:
+        if other == ticket or not status_reached(config, ticket_status(other), "IN-REVIEW"):
+            continue
+        other_scope = load_review_scope(other)
+        review = other / "review.md"
+        if other_scope is None or not review.exists():
+            continue
+        review_text = review.read_text(encoding="utf-8", errors="replace")
+        if (
+            not review_approved(review_text)
+            or review_has_unresolved_severity(review_text)
+            or other_scope.get("review_sha256", review_digest(other)) != review_digest(other)
+        ):
+            continue
+        covered.update(
+            entry["path"] for entry in other_scope["files"] if changed.get(entry["path"]) == entry
+        )
+    return frozenset(covered)
+
+
 def command_review_freeze(args: argparse.Namespace) -> int:
     config = load_config(args.project)
     ticket = ticket_dir(args.project, config, args.ticket)
@@ -585,7 +751,7 @@ def command_review_freeze(args: argparse.Namespace) -> int:
         return 2
     review = ticket / "review.md"
     review_text = review.read_text(encoding="utf-8", errors="replace") if review.exists() else ""
-    if not re.search(r"\b(APPROVED|PASS)\b", review_text, re.IGNORECASE):
+    if not review_approved(review_text):
         print("Refusing review freeze: review has no APPROVED/PASS verdict", file=sys.stderr)
         return 1
     severity = review_has_unresolved_severity(review_text)
@@ -609,8 +775,6 @@ def command_review_freeze(args: argparse.Namespace) -> int:
     for label in NORMALIZED_REVIEW_METADATA:
         key = label.lower().replace(" ", "_").replace("-", "_")
         write_metadata_field(readme, label, metadata.get(key, defaults[label]))
-    if review.exists():
-        write_metadata_field(review, "Change fingerprint", "")
     try:
         payload = write_review_scope(
             args.project,
@@ -620,25 +784,33 @@ def command_review_freeze(args: argparse.Namespace) -> int:
             discover=not args.no_discover,
             allow_empty=args.allow_empty,
         )
+        write_metadata_field(review, "Change fingerprint", "")
         fingerprint = change_fingerprint(args.project, config, ticket)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"Refusing review freeze: {exc}", file=sys.stderr)
         return 2
     write_metadata_field(ticket / "README.md", "Reviewed change fingerprint", fingerprint)
-    if review.exists():
-        write_metadata_field(review, "Change fingerprint", fingerprint)
+    write_metadata_field(review, "Change fingerprint", fingerprint)
     if change_fingerprint(args.project, config, ticket) != fingerprint:
         print("Review fingerprint was not stable after metadata update", file=sys.stderr)
         return 2
     print(f"{ticket.name}: review scope frozen files={len(payload['files'])} fingerprint={fingerprint}")
+    for path in payload["out_of_scope"]:
+        print(console_safe_text(f"  not reviewed, excluded from scope: {path}"))
     return 0
 
 
 def review_has_unresolved_severity(review_text: str, severities: tuple[str, ...] = ("BLOCKER", "HIGH")) -> str | None:
+    """Return the first severe finding without a standalone resolved state.
+
+    The state must be its own table cell or delimited segment, so prose such as
+    "not fixed" never counts as a resolution.
+    """
     for line in review_text.splitlines():
         upper = line.upper()
         if any(re.search(rf"\b{severity}\b", upper) for severity in severities):
-            if not re.search(r"\b(RESOLVED|FIXED|CLOSED)\b", upper):
+            segments = {part.strip(" \t*_`.") for part in re.split(r"[|;:,()\[\]—–]|\s-\s", upper)}
+            if not segments & RESOLVED_STATES or segments & UNRESOLVED_STATES:
                 return line.strip()
     return None
 
@@ -655,9 +827,14 @@ def review_state(project: Path, config: dict, ticket: Path) -> dict[str, str | b
         review_text = review.read_text(encoding="utf-8", errors="replace")
     else:
         review_text = ""
-    approved = bool(re.search(r"\b(APPROVED|PASS)\b", review_text, re.IGNORECASE))
+    approved = review_approved(review_text)
     final_decision = "APPROVED" if approved else "PENDING"
     severity = review_has_unresolved_severity(review_text)
+    if scope_frozen and reviewed and reviewed != current and ticket_status(ticket) == "DONE":
+        # Later reviewed work may legitimately change the same files.
+        superseded = superseded_paths(project, config, ticket)
+        if superseded and change_fingerprint(project, config, ticket, superseded=superseded) == reviewed:
+            current = displayed_current = reviewed
     stale = bool(approved and reviewed and (not scope_frozen or reviewed != current))
     if not review.exists():
         debt_reason = "review.md is missing"
@@ -775,7 +952,7 @@ def flow_model(project: Path, config: dict, flow_id: str) -> dict:
     rows.sort(key=sort_key)
     categories = {
         "in_progress": [row for row in rows if row["status"] == "IN-PROGRESS"],
-        "waiting_review": [row for row in rows if row["status"] == "IN-REVIEW" and not row["review"]["reason"]],
+        "waiting_review": [row for row in rows if row["status"] == "IN-REVIEW"],
         "changes_requested": [row for row in rows if row["review"]["severity"] in {"HIGH", "BLOCKER"}],
         "blocked": [row for row in rows if row["blocker"]],
         "next_executable": [row for row in rows if not row["blocker"] and row["status"] not in {"DONE", "IN-PROGRESS", "IN-REVIEW"}],
@@ -796,6 +973,12 @@ def markdown_table(rows: list[dict], columns: list[tuple[str, str]]) -> str:
     return "\n".join([header, sep, *body]) + "\n"
 
 
+def wave_reason(section: str, row: dict) -> str:
+    if section == "waiting_review":
+        return row["review"]["reason"] or "review approved; ready to close"
+    return row["blocker"] or "executable"
+
+
 def generated_current_wave(model: dict) -> str:
     out = ["# Current Wave", "", "<!-- GENERATED: flow-sync; do not edit between generated markers -->", ""]
     sections = [
@@ -808,7 +991,7 @@ def generated_current_wave(model: dict) -> str:
     ]
     for title, key in sections:
         rows = [
-            {"id": row["id"], "status": row["status"], "reason": row["blocker"] or "executable", "unlocks": ", ".join(row["unlocks"]) or "none"}
+            {"id": row["id"], "status": row["status"], "reason": wave_reason(key, row), "unlocks": ", ".join(row["unlocks"]) or "none"}
             for row in model["categories"][key]
         ]
         out.extend([f"## {title}", "", markdown_table(rows, [("Ticket", "id"), ("Status", "status"), ("Reason", "reason"), ("Unlocks", "unlocks")]), ""])
@@ -1055,6 +1238,8 @@ def flow_close_errors(project: Path, config: dict, flow_id: str, *, require_done
         return [f"flow not found: {flow_id}"]
     model = flow_model(project, config, flow_id)
     errors.extend(model["dependency_errors"])
+    if not any(row["required"] for row in model["tickets"]):
+        errors.append("flow has no required ticket")
     for row in model["tickets"]:
         if row["required"] and row["status"] != "DONE":
             errors.append(f"required ticket {row['id']} is {row['status']}, not DONE")
@@ -1063,7 +1248,11 @@ def flow_close_errors(project: Path, config: dict, flow_id: str, *, require_done
     closeout = flow / "closeout.md"
     if require_done and closeout.exists():
         text = closeout.read_text(encoding="utf-8")
-        if placeholder_found(text) or not re.search(r"\b(APPROVED|PASS|DONE)\b", text, re.IGNORECASE):
+        if (
+            placeholder_found(text)
+            or re.search(r"^\s*TBD\s*$", text, re.MULTILINE)
+            or structured_decision(text, "Final Decision") not in FLOW_DECISIONS
+        ):
             errors.append("flow closeout.md lacks final evidence and approval decision")
     elif require_done:
         errors.append("flow closeout.md is missing")
@@ -1088,15 +1277,23 @@ def command_flow_close(args: argparse.Namespace) -> int:
     return 0
 
 
+def review_gate_errors(project: Path, config: dict, ticket: Path) -> list[str]:
+    state = review_state(project, config, ticket)
+    errors = [f"review debt: {state['reason']}"] if state["reason"] else []
+    if state["severity"] == "HIGH":
+        errors.append(str(state["reason"]).replace("unresolved review", "unresolved BLOCKER/HIGH review", 1))
+    return errors
+
+
 def close_ticket_errors(project: Path, config: dict, ticket: Path) -> list[str]:
     errors = audit_ticket(ticket, config, closeout=True)
-    state = review_state(project, config, ticket)
-    if state["reason"]:
-        errors.append(f"review debt: {state['reason']}")
-    review_text = (ticket / "review.md").read_text(encoding="utf-8", errors="replace") if (ticket / "review.md").exists() else ""
-    severity = review_has_unresolved_severity(review_text)
-    if severity:
-        errors.append(f"unresolved BLOCKER/HIGH review finding: {severity}")
+    statuses = list(config["statuses"])
+    required = statuses[statuses.index("DONE") - 1]
+    current = ticket_status(ticket)
+    if current != required:
+        errors.append(f"ticket is {current}; only {required} can move to DONE")
+    errors.extend(review_gate_errors(project, config, ticket))
+    errors.extend(unreviewed_change_errors(project, config, ticket))
     return sorted(set(errors))
 
 
@@ -1143,18 +1340,20 @@ def command_audit(args: argparse.Namespace) -> int:
     failures = 0
     for ticket in tickets:
         errors = audit_ticket(ticket, config)
+        if ticket_status(ticket) == "DONE":
+            errors.extend(review_gate_errors(args.project, config, ticket))
         if errors:
             failures += 1
             print(f"FAIL {ticket.name}")
             for error in errors:
-                print(f"  - {error}")
+                print(console_safe_text(f"  - {error}"))
         else:
             print(f"PASS {ticket.name}")
     if not tickets:
         print("No ticket directories found.", file=sys.stderr)
         return 2
     print(f"Audited {len(tickets)} ticket(s); failures={failures}")
-    return 1 if failures else 0
+    return 1 if failures and not args.report_only else 0
 
 
 def command_status(args: argparse.Namespace) -> int:
@@ -1179,12 +1378,14 @@ def command_status(args: argparse.Namespace) -> int:
         )
         return 2
     if args.to == "DONE":
-        errors = close_ticket_errors(args.project, {**config, "statuses": statuses}, target_path)
-        if errors:
-            print("Refusing DONE:", file=sys.stderr)
-            for error in sorted(set(errors)):
-                print(f"  - {error}", file=sys.stderr)
-            return 1
+        errors = close_ticket_errors(args.project, config, target_path)
+    else:
+        errors = stage_errors(target_path, config, args.to)
+    if errors:
+        print(f"Refusing {args.to}:", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        return 1
     text = readme.read_text(encoding="utf-8")
     text, count = re.subn(
         r"^(\*\*Status:\*\*)[ \t]*[A-Z][A-Z-]*[ \t]*$",
@@ -1229,6 +1430,11 @@ def build_parser() -> argparse.ArgumentParser:
     audit = sub.add_parser("audit", help="audit ticket structure and DONE gates")
     audit.add_argument("--project", required=True, type=project_path)
     audit.add_argument("--ticket")
+    audit.add_argument(
+        "--report-only",
+        action="store_true",
+        help="print failures but exit 0; use to preview gates on existing tickets",
+    )
     audit.set_defaults(func=command_audit)
 
     status = sub.add_parser("status", help="move one lifecycle step")
