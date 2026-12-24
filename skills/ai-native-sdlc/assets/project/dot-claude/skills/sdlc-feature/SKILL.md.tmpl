@@ -1,0 +1,58 @@
+---
+name: sdlc-feature
+description: Take a feature, bug, or incident through this project's intent, spec, plan, code, verification, review, and PR stages. Use when asked to build a feature, fix a bug, or continue one in docs/features.
+argument-hint: "<what you want, or a feature ID such as F001>"
+---
+
+# Build with the AI-Native SDLC
+
+Request: `$ARGUMENTS`
+
+`sdlc.py` below means `python .claude/sdlc/sdlc.py` (or `python3`). Write documents in the user's language, but keep headings, field names, and IDs unchanged.
+
+## Choose the path
+
+- **Continue**: if a feature ID is given, switch to its branch, read its documents, and resume at the first one not approved.
+- **Small change** (typo, small configuration, low blast radius): branch `chore/<name>`; skip to Build.
+- **Bug**: branch `fix/<name>`. Write a test that reproduces it, confirm it fails for the expected reason, and commit that test before changing the code. Then go to Build.
+- **Feature**: run `sdlc.py new "<title>"` from an up-to-date default branch.
+- **High risk** (authentication, payments, personal data, migrations, public contracts): run `sdlc.py new "<title>" --high-risk`. Intent and spec go in their own PR. After it merges, create `feature/<same ID and name>` and continue with the plan.
+
+Say which path you chose. You may move work to a stricter path yourself; only the user may choose a lighter one.
+
+## Documents
+
+Work through `intent.md`, `spec.md`, and `plan.md` in order. Do not start one until the previous one is approved.
+
+1. **Intent**: ask what an analyst would ask: who is affected, what better looks like, constraints, what is out of scope. Record the user's meaning, not a solution.
+2. **Spec**: read the relevant code first. Answer or carry forward each open question. Give each acceptance criterion an ID and an observable result. Put choices that belong to the user under "Decisions needed" and resolve them before approval.
+3. **Plan**: list the files, order, risks, and the proof for every criterion. Someone who never saw this conversation should be able to implement it.
+
+To get approval, summarize the document in a few lines, lead with decisions and risks, and link the file. Then, in one edit, set `**Status:** Approved` and `**Approved by:** <name>, <date>`. The guard hook asks the user to confirm that edit, and their confirmation is the approval. If they decline, revise. Never mark a document approved any other way. Commit each approved document.
+
+## Build
+
+- Implement the plan and nothing else. Put unrelated discoveries in the final summary as candidates for a new intent.
+- If the approach has to change, update `plan.md` in the same commit; the user will be asked to approve it. If accepted behavior changes, go back to the spec.
+- Use subagents in parallel only for parts that share no files, each with its own worktree.
+- Test behavior through stable interfaces. Work out expected values independently of the implementation, and mock only at real boundaries. Add tests for real risks, not for coverage numbers.
+- Never weaken, skip, or delete a test to get a pass.
+
+## Check
+
+1. Run `sdlc.py verify` and fix what fails.
+2. Run the `verifier` agent, then the `reviewer` agent, giving them the base branch and feature folder but not your conclusions.
+3. Fix Important findings, then repeat both steps for the affected parts.
+4. Run `sdlc.py check`.
+
+If a finding is wrong, explain why with evidence. After three failed attempts at the same problem, stop and report.
+
+## Pull request
+
+Ask before pushing or opening the PR. Fill in the PR template with actual command results and list anything not verified. Do not merge, push to the default branch, or release to production; a person does.
+
+If a mistake happened twice, propose a one-line addition to `CLAUDE.md`.
+
+## Incidents
+
+Record evidence with `docs/templates/incident.md` in `docs/incidents/<date>-<name>.md`. Investigate read-only. A small fix follows the Bug path; anything larger becomes a new intent that links to the incident. Add an eval in `evals/cases/` when better agent instructions could have prevented it.

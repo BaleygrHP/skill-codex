@@ -2,6 +2,8 @@
 
 Trạng thái: **đã duyệt bước 0** · Ngày: 2026-12-24 · Bước 0 đã làm; các bước sau chưa bắt đầu.
 
+> **Cập nhật:** với Claude Code, bước 1–3 được thay bằng một skill duy nhất, `skills/ai-native-sdlc`. Skill này tạo quy trình trong dự án đích và không dùng `ticket_tool.py`, Flow hay plugin. Phần dưới được giữ làm lịch sử quyết định.
+
 ## 1. Tóm tắt
 
 Xây một plugin Claude Code tên `ai-native-sdlc`, dùng lại `skill-ticket-manage`, `dispatching-parallel-agents` và `pragmatic-testing`. Ticket vẫn là đơn vị công việc. Mỗi ticket đi qua chuỗi `intent.md → spec.md → plan.md → PR`, và con người duyệt ở từng điểm chuyển.

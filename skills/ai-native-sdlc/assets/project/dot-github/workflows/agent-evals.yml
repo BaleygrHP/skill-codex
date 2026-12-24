@@ -1,0 +1,19 @@
+# Manual only: each run makes paid model calls and needs the ANTHROPIC_API_KEY secret.
+# Once evals/cases holds a useful set, also trigger it on pull requests that change
+# CLAUDE.md or .claude/**.
+name: Agent evals
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g @anthropic-ai/claude-code
+      - env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 .claude/sdlc/sdlc.py eval

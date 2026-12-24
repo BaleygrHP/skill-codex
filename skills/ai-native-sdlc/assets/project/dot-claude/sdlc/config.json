@@ -1,0 +1,12 @@
+{
+  "default_branch": "{{DEFAULT_BRANCH}}",
+  "features_dir": "docs/features",
+  "commands": {
+    "build": "{{BUILD}}",
+    "test": "{{TEST}}",
+    "lint": "{{LINT}}"
+  },
+  "process_paths": ["docs/*", ".claude/*", ".github/*", "evals/*", "*.md", ".gitignore"],
+  "test_paths": ["test/*", "tests/*", "*/test/*", "*/tests/*", "*/__tests__/*", "test_*.py", "*/test_*.py", "*_test.*", "*.test.*", "*.spec.*", "*Test.java", "*Tests.cs"],
+  "production_patterns": ["\\b(deploy|release|publish)\\b.*\\bprod(uction)?\\b", "\\bprod(uction)?\\b.*\\b(deploy|release|publish)\\b"]
+}

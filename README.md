@@ -2,6 +2,15 @@
 
 Personal skills for Codex.
 
+## Claude Code: AI-Native SDLC
+
+[ai-native-sdlc](skills/ai-native-sdlc/SKILL.md) sets up a repository in one call. It generates `CLAUDE.md`, `REVIEW.md`, document templates, reviewer and verifier agents, a guard hook, CI gates, an eval runner, and a `/sdlc-feature` skill for daily work. It is self-contained and needs Python 3.10+ and Git. Install it for Claude Code, then run `/ai-native-sdlc` inside the target project:
+
+```powershell
+New-Item -ItemType Directory -Path "$env:USERPROFILE/.claude/skills" -Force | Out-Null
+Copy-Item -Path './skills/ai-native-sdlc' -Destination "$env:USERPROFILE/.claude/skills" -Recurse -Force
+```
+
 ## Available skills
 
 - [design-taste-frontend](skills/design-taste-frontend/SKILL.md): Anti-slop frontend direction for landing pages, portfolios, and redesigns.
